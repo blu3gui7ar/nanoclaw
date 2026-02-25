@@ -3,12 +3,16 @@ import path from 'path';
 
 import {
   ASSISTANT_NAME,
+  FEISHU_APP_ID,
+  FEISHU_APP_SECRET,
   IDLE_TIMEOUT,
   MAIN_GROUP_FOLDER,
   POLL_INTERVAL,
+  STORE_DIR,
   TRIGGER_PATTERN,
 } from './config.js';
 import { WhatsAppChannel } from './channels/whatsapp.js';
+import { FeiShuChannel } from './channels/feishu.js';
 import {
   ContainerOutput,
   runContainerAgent,
@@ -445,9 +449,38 @@ async function main(): Promise<void> {
   };
 
   // Create and connect channels
-  whatsapp = new WhatsAppChannel(channelOpts);
-  channels.push(whatsapp);
-  await whatsapp.connect();
+  // Check if WhatsApp auth exists
+  const whatsappAuthDir = path.join(STORE_DIR, 'auth');
+  const hasWhatsAppAuth = fs.existsSync(path.join(whatsappAuthDir, 'creds.json'));
+
+  // Check if FeiShu is configured
+  const hasFeiShu = !!(FEISHU_APP_ID && FEISHU_APP_SECRET);
+
+  // Require at least one channel
+  if (!hasWhatsAppAuth && !hasFeiShu) {
+    logger.error('No channel configured. Set up WhatsApp authentication or configure FeiShu.');
+    process.exit(1);
+  }
+
+  // Connect WhatsApp if auth exists
+  if (hasWhatsAppAuth) {
+    whatsapp = new WhatsAppChannel(channelOpts);
+    channels.push(whatsapp);
+    await whatsapp.connect();
+  } else {
+    logger.info('Skipping WhatsApp - no auth found. Using FeiShu only.');
+  }
+
+  // Initialize FeiShu channel if configured
+  if (hasFeiShu) {
+    const feishu = new FeiShuChannel(
+      FEISHU_APP_ID!,
+      FEISHU_APP_SECRET!,
+      channelOpts,
+    );
+    channels.push(feishu);
+    await feishu.connect();
+  }
 
   // Start subsystems (independently of connection handler)
   startSchedulerLoop({
